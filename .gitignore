@@ -1,3 +1,6 @@
+# Code files
+DiffusionModel/Medium/**
+
 # Byte-compiled files
 __pycache__/
 *.py[cod]
