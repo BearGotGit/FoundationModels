@@ -16,7 +16,7 @@ from tqdm import tqdm
 import matplotlib.pyplot as plt
 import time  # optional, to simulate long epochs
 
-from dataloader import get_mnist_loader
+from dataloader import mnist_loader
 
 plt.ion()  # turn on interactive mode
 
@@ -31,7 +31,7 @@ ax.set_title('Live Training Loss')
 ax.legend()
 ax.grid(True)
 
-dataloader = get_mnist_loader()
+dataloader = mnist_loader(batch_size=1)
 
 for epoch in tqdm(range(10)):
     # Simulate training
@@ -50,6 +50,9 @@ for epoch in tqdm(range(10)):
     plt.pause(0.001)  # allow the plot to update
 
     for i, data in tqdm(enumerate(dataloader), total=len(dataloader), leave=False):
+        _, label = data
+        print(i, label)
+
         time.sleep(0.01)
 
         if i == 10:

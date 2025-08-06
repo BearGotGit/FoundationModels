@@ -6,12 +6,55 @@ from tqdm import tqdm
 import argparse
 
 from model import BearNet, save_model, load_model
-from dataloader import get_mnist_loader
+from dataloader import mnist_loader
+
+DEVICE = torch.device('mps' if torch.has_mps else 'cpu')
+
+def make_batch_noisy_images(batch_clean_imgs, n, noise_factor):
+    """
+    Linear noise scheduler performed in batch
+    Expects images like [B, channels, 28, 28]
+
+    Args:
+        batch_clean_imgs:
+        n: Number of noisy images to generate
+        noise_factor:
+
+    Returns: Noisy images like [B, N, channels, 28, 28]
+
+    """
+    batch_clean_imgs.to(DEVICE)
+
+    # Prep N copies of original image in batch --> [B, N, 1, 28, 28]
+    batch_N_clean_imgs = batch_clean_imgs.unsqueeze(1).expand(-1, n, -1, -1, -1)
+    batch_N_clean_imgs = batch_N_clean_imgs.to(DEVICE)
+    # print(batch_N_clean_imgs.device)
+
+    # Make N noises in batch --> [B, N, 1, 28, 28]
+    batch_N_noise = noise_factor * torch.randn_like(batch_N_clean_imgs, device=DEVICE)
+    # print(batch_N_noise.device)
+
+    # Factors for batch noises (N=0 no noise, N>0 more noise)
+    # [B, N, 1, 28, 28] --> [B, N, 1, 28, 28]
+    #                       [B, N, 1, 1, 1]
+    # Broadcast times to increase noise along relevant axis
+    times = torch.arange(n, device=DEVICE).reshape(1, n, 1, 1, 1)
+    batch_linear_noise = times * batch_N_noise
+
+    batch_noisy_imgs = batch_N_clean_imgs + batch_linear_noise  # [B, N, 1, 28, 28]
+    # print(batch_noisy_imgs.shape, batch_noisy_imgs)
+
+    # Clamp images to stay in bounds [0,1]
+    batch_noisy_imgs = torch.clamp(batch_noisy_imgs, 0, 1)
+
+    return batch_noisy_imgs
 
 # =========================
 # Diffusion Training Step
 # =========================
-def train_diffusion_step(model, optimizer, loss_fn, clean_img, label, noise_scale=0.15, num_classes=10):
+def train_diffusion_step(model, optimizer, loss_fn, clean_img, noise_scale=0.15,
+                         # label, num_classes=10
+                         ):
     """
     Perform one diffusion training step for a single image.
     Adds Gaussian noise to the clean image, predicts the difference, and updates the model.
@@ -31,11 +74,11 @@ def train_diffusion_step(model, optimizer, loss_fn, clean_img, label, noise_scal
     noisy_img = clean_img + torch.randn_like(clean_img) * noise_scale
     noisy_img = torch.clamp(noisy_img, 0.0, 1.0)
     diff_patch = clean_img - noisy_img
-    if label.ndim == 0:
-        label = label.unsqueeze(0)
-    label_onehot = torch.nn.functional.one_hot(label, num_classes=num_classes).float()
-    pred_diff = model(noisy_img, label_onehot)
-    pred_diff = torch.clamp(pred_diff, 0.0, 1.0)
+
+    # label_onehot = torch.nn.functional.one_hot(label, num_classes=num_classes).float()
+    # pred_diff = model(noisy_img, label_onehot)
+    # pred_diff = torch.clamp(pred_diff, 0.0, 1.0)
+
     loss = loss_fn(pred_diff, diff_patch)
     loss.backward()
     total_loss += loss.item()
@@ -142,10 +185,8 @@ if __name__ == "__main__":
     # if args.epoch_snapshots is not None:
     #     epoch_snapshots = ast.literal_eval(args.epoch_snapshots)
 
-    dataloader = get_mnist_loader()
     model = BearNet(in_channels=1)
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-    loss_fn = torch.nn.MSELoss()
 
     # train_diffusion_model(model, optimizer, loss_fn, dataloader, num_classes=10, epochs=args.epochs, t=args.train_t, epoch_snapshots=epoch_snapshots)
 
@@ -153,9 +194,25 @@ if __name__ == "__main__":
     # TRAIN
     # =====
 
-    import matplotlib.pyplot as plt
+
+    # Training vars
+    checkpoints = [1, 100, 200, 300]
+    noise_strength = 0.1
+    num_train_data = 1
+
+    # Data
+    dataloader = mnist_loader(batch_size=64)
+
+    hardcoded_image, hardcoded_label = next(iter(dataloader))
+
+    # Device & model
+    DEVICE = torch.device('cpu')
+    print(f"Using device: {DEVICE}")
+    model = BearNet(in_channels=1).to(DEVICE)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
 
     # Prepare interactive loss graph for live data
+    import matplotlib.pyplot as plt
     plt.ion()
 
     fig, ax = plt.subplots()
@@ -168,8 +225,9 @@ if __name__ == "__main__":
     ax.grid(True)
 
     # Training loop
-    model.train()
+    loss_fn = torch.nn.MSELoss()
 
+    model.train()
     losses = []
 
     for epoch in tqdm(range(args.epochs), desc='Training Progress', unit='epoch'):
@@ -178,53 +236,60 @@ if __name__ == "__main__":
         epoch_loss = 0.0
 
         for i, data in tqdm(enumerate(dataloader), total=len(dataloader), leave=False):
-            image, label = data
+            #     TODO: Terminate prematurely (train on only some of data)
+            if i > num_train_data:
+                break
 
+            # FIXME:
+            image, label = (hardcoded_image, hardcoded_label)
+            image = image.to(DEVICE)
+            label = label.to(DEVICE)
+
+            optimizer.zero_grad()
             # Linear noise scheduler
-            noise_steps = 10
+            noise_steps = 25
             noises = [image]
             for _ in range(noise_steps):
                 recent_image = noises[-1]
 
-                noise_mask = torch.randn_like(recent_image)
+                noise_mask = noise_strength * torch.randn_like(recent_image)
                 noised_image = recent_image + noise_mask
-                clamp_noise_image = torch.clamp(recent_image, 0.0, 1.0)
+                clamp_noise_image = torch.clamp(noised_image, 0.0, 1.0)
 
                 noises.append(clamp_noise_image)
 
-            # Predict difference between images
-            image_loss = 0.0
-
-            for j in range(1, len(noises)):
-                diff = noises[j] - noises[j-1]
+            # Train on difference between images
+            num_diffs = len(noises) - 1
+            image_losses = []
+            for j in range(num_diffs):
+                # Calc loss
+                diff = noises[j+1] - noises[j]
                 out = model(image, label)
-
-                loss_fn = torch.nn.MSELoss()
                 loss = loss_fn(out, diff)
+                image_losses.append(loss)
+
+                # Grads, optim
                 loss.backward()
                 optimizer.step()
 
-                # Reset grads for next iter
-                loss_fn.zero_grad()
+            # Track loss across epochs
+            epoch_loss += sum(image_losses)
 
-                # Track loss data
-                image_loss += loss.detach().item()
-
-            if i == 10:
-                break
-
-            epoch_loss += image_loss / (len(noises) - 1)
-
-        epoch_loss = torch.rand(1).item()
-        losses.append(epoch_loss)
+        # Checkpoints
+        if epoch in checkpoints:
+            save_model(model, optimizer, epoch, epoch_loss)
 
         # Graph the loss data
+        losses.append(epoch_loss.item())
         loss_line.set_data(range(len(losses)), losses)
         ax.relim()
         ax.autoscale_view()
         plt.pause(0.01)  # allow the plot to update (P.S. can't use `plt.draw`)
 
+    # Completed training
+    save_model(model, optimizer, args.epochs, losses[-1])
+
+    # Clean up
     plt.ioff()
     plt.show()
-
     print("Exiting trainer.py")
