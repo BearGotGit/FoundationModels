@@ -6,6 +6,9 @@ import time
 import torch
 import torch.nn as nn
 
+# FIXME: TESTING
+DEVICE = torch.device('mps' if torch.has_mps else 'cpu')
+# DEVICE = torch.device('cpu')
 
 # =========================
 # BearNet Model
@@ -17,19 +20,19 @@ class BearNet(nn.Module):
         self.in_channels = in_channels
 
         # All parts use relu, last part sigmoid
-        self.relu = nn.ReLU()
-        self.sigmoid = nn.Sigmoid()
+        self.relu = nn.ReLU().to(DEVICE)
+        self.sigmoid = nn.Sigmoid().to(DEVICE)
 
         # Convolutions
 
-        self.conv1 = nn.Conv2d(in_channels=in_channels, out_channels=8, kernel_size=8) # -> B x 8 x 21 x 21
-        self.conv2 = nn.Conv2d(in_channels=8, out_channels=16, kernel_size=8) # -> B x 16 x 14 x 14
-        self.conv3 = nn.Conv2d(in_channels=16, out_channels=32, kernel_size=8)  # -> B x 32 x 7 x 7
+        self.conv1 = nn.Conv2d(in_channels=in_channels, out_channels=8, kernel_size=8, device=DEVICE) # -> B x 8 x 21 x 21
+        self.conv2 = nn.Conv2d(in_channels=8, out_channels=16, kernel_size=8, device=DEVICE) # -> B x 16 x 14 x 14
+        self.conv3 = nn.Conv2d(in_channels=16, out_channels=32, kernel_size=8, device=DEVICE)  # -> B x 32 x 7 x 7
 
         flatten_size = 32 * 7 * 7
-        self.flat = nn.Flatten()    # -> B x 1568
+        self.flat = nn.Flatten().to(DEVICE)    # -> B x 1568
 
-        self.conv = nn.Sequential(self.conv1, self.relu, self.conv2, self.relu, self.conv3, self.relu, self.flat)
+        self.conv = nn.Sequential(self.conv1, self.relu, self.conv2, self.relu, self.conv3, self.relu, self.flat).to(DEVICE)
 
         # Normal neural network
 
@@ -38,78 +41,72 @@ class BearNet(nn.Module):
         layer_input = flatten_size
 
         for h in hidden_layers:
-            layers.append(nn.Linear(layer_input, h))
+            layers.append(nn.Linear(layer_input, h, device=DEVICE))
             layers.append(self.relu)
             # if use_dropout:
             #     layers.append(nn.Dropout(dropout_p))  # Dropout is its own layer
             layer_input = h
 
-        self.mlp = nn.Sequential(*layers)
+        self.mlp = nn.Sequential(*layers).to(DEVICE)
 
         # Unflatten & Super size
 
         self.unflat = nn.Unflatten(dim=1, unflattened_size=(32, 7, 7)) # -> B x 32 x 7 x 7
-        self.deconv1 = nn.ConvTranspose2d(32, 16, kernel_size=8)
-        self.deconv2 = nn.ConvTranspose2d(16, 8, kernel_size=8)
-        self.deconv3 = nn.ConvTranspose2d(8, out_channels=in_channels, kernel_size=8) # -> B, in_chan, 28, 28
+        self.deconv1 = nn.ConvTranspose2d(32, 16, kernel_size=8, device=DEVICE)
+        self.deconv2 = nn.ConvTranspose2d(16, 8, kernel_size=8, device=DEVICE)
+        self.deconv3 = nn.ConvTranspose2d(8, out_channels=in_channels, kernel_size=8, device=DEVICE) # -> B, in_chan, 28, 28
 
-        self.deconv = nn.Sequential(self.unflat, self.deconv1, self.relu, self.deconv2, self.relu, self.deconv3, self.sigmoid)
+        self.deconv = nn.Sequential(self.unflat, self.deconv1, self.relu, self.deconv2, self.relu, self.deconv3, self.sigmoid).to(DEVICE)
 
     def forward(self, x):
+        # x is [B, N, 28, 28]
         x = self.conv(x)
         x = self.mlp(x)
         x = self.deconv(x)
+        return x
 
         # --- One-hot Encode Label ---
         # TODO: Add one-hot encoding to network architecture
         # label_onehot = torch.nn.functional.one_hot(label, num_classes=self.num_classes).float()
         # x = torch.cat([x, label_onehot], dim=1)
 
-        return x
 
 
 # =========================
 # Model Save/Load
 # =========================
+MODEL_DIR = "./models"
+
 def save_model(net: BearNet, path=None):
     if path is None:
-        model_dir = "./model"
-        os.makedirs(model_dir, exist_ok=True)
+        os.makedirs(MODEL_DIR, exist_ok=True)
         time_sig = time.strftime("%F_%H-%M-%S")
-        path = f"{model_dir}/{time_sig}.pth"
+        path = f"{MODEL_DIR}/{time_sig}.pth"
     torch.save(net, path)
 
     return path
+
+def save_model_and_graph(model: BearNet, graph, dir=None):
+    # FIXME: More clever model save name?
+    model_path = os.path.join(dir, "model.pth")
+    graph_path = os.path.join(dir, "graph.pth")
+
+    if dir is None:
+        time_sig = time.strftime("%F_%H-%M-%S")
+        both_path = os.path.join(MODEL_DIR, time_sig)
+        os.makedirs(both_path, exist_ok=False)
+        model_path = os.path.join(both_path, "model.pth")
+        graph_path = os.path.join(both_path, "graph.pth")
+
+    torch.save(model, model_path)
+    torch.save(graph, graph_path)
+
+    print(f"Model saved \"{model_path}\" and graph saved \"{graph_path}\"")
+
+    return model_path, graph_path
 
 def load_model(path: str):
     return torch.load(path)
 
 def save_optimizer(optimizer):
     pass
-
-
-
-
-
-
-
-# def save_model(model, optimizer, epoch, loss, save_dir="TrainedModels"):
-#     os.makedirs(save_dir, exist_ok=True)
-#     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-#     save_path = os.path.join(save_dir, f"model_{timestamp}.pt")
-#     torch.save({
-#         'model_state_dict': model.state_dict(),
-#         'optimizer_state_dict': optimizer.state_dict(),
-#         'epoch': epoch,
-#         'loss': loss
-#     }, save_path)
-#     print(f"Model saved to {save_path}")
-#     return save_path
-#
-#
-# def load_model(model, optimizer, load_path):
-#     checkpoint = torch.load(load_path)
-#     model.load_state_dict(checkpoint['model_state_dict'])
-#     optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
-#     print(f"Model loaded from {load_path}")
-#     return checkpoint.get('epoch', None), checkpoint.get('loss', None)

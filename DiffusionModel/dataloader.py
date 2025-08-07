@@ -5,6 +5,6 @@ def mnist_loader(batch_size=64, train=True, shuffle=True, data_dir='MNIST/'):
     trfms = transforms.Compose([
         transforms.ToTensor()
     ])
-    mnist = datasets.MNIST(root=data_dir, train=train, transform=trfms, download=True, )
+    mnist = datasets.MNIST(root=data_dir, train=train, transform=trfms, download=True)
     loader = DataLoader(mnist, batch_size=batch_size, shuffle=shuffle)
     return loader
