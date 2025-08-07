@@ -5,6 +5,7 @@ import os
 import time
 import torch
 import torch.nn as nn
+import matplotlib.pyplot as plt
 
 # FIXME: TESTING
 DEVICE = torch.device('mps' if torch.has_mps else 'cpu')
@@ -51,7 +52,7 @@ class BearNet(nn.Module):
 
         # Unflatten & Super size
 
-        self.unflat = nn.Unflatten(dim=1, unflattened_size=(32, 7, 7)) # -> B x 32 x 7 x 7
+        self.unflat = nn.Unflatten(dim=1, unflattened_size=(32, 7, 7)).to(DEVICE) # -> B x 32 x 7 x 7
         self.deconv1 = nn.ConvTranspose2d(32, 16, kernel_size=8, device=DEVICE)
         self.deconv2 = nn.ConvTranspose2d(16, 8, kernel_size=8, device=DEVICE)
         self.deconv3 = nn.ConvTranspose2d(8, out_channels=in_channels, kernel_size=8, device=DEVICE) # -> B, in_chan, 28, 28
@@ -59,7 +60,7 @@ class BearNet(nn.Module):
         self.deconv = nn.Sequential(self.unflat, self.deconv1, self.relu, self.deconv2, self.relu, self.deconv3, self.sigmoid).to(DEVICE)
 
     def forward(self, x):
-        # x is [B, N, 28, 28]
+        # x is [B, channels, 28, 28]
         x = self.conv(x)
         x = self.mlp(x)
         x = self.deconv(x)
@@ -86,20 +87,20 @@ def save_model(net: BearNet, path=None):
 
     return path
 
-def save_model_and_graph(model: BearNet, graph, dir=None):
+def save_model_and_graph(model: BearNet, graph, model_dir=None):
     # FIXME: More clever model save name?
-    model_path = os.path.join(dir, "model.pth")
-    graph_path = os.path.join(dir, "graph.pth")
+    model_path = os.path.join(MODEL_DIR, "model.pth")
+    graph_path = os.path.join(MODEL_DIR, "graph.svg")
 
-    if dir is None:
+    if model_dir is None:
         time_sig = time.strftime("%F_%H-%M-%S")
         both_path = os.path.join(MODEL_DIR, time_sig)
         os.makedirs(both_path, exist_ok=False)
         model_path = os.path.join(both_path, "model.pth")
-        graph_path = os.path.join(both_path, "graph.pth")
+        graph_path = os.path.join(both_path, "graph.svg")
 
     torch.save(model, model_path)
-    torch.save(graph, graph_path)
+    plt.savefig(graph_path)
 
     print(f"Model saved \"{model_path}\" and graph saved \"{graph_path}\"")
 

@@ -15,7 +15,7 @@ from dataloader import mnist_loader
 
 
 class Trainer(object):
-    def __init__(self, model: nn.Module, dataloader: DataLoader, training_params_file: os.PathLike):
+    def __init__(self, model: BearNet, dataloader: DataLoader, training_params_file: os.PathLike):
         """
         Parameters for training_params_file:
             epochs: int
@@ -112,7 +112,7 @@ class Trainer(object):
         FIXME: Do in batches / perform using ops on the GPU
 
         Args:
-            clean_imgs: [N, channels, 28, 28]
+            noisy_images: [N, channels, 28, 28]
         Returns:
 
         """
@@ -136,7 +136,7 @@ class Trainer(object):
 
         return total_loss
 
-    def learn_batch_of_images(self, batch_of_images):
+    def learn_batch_of_images_sequential(self, batch_of_images):
         """
 
         Args:
@@ -151,6 +151,55 @@ class Trainer(object):
             total_loss += self.learn_to_denoise_one_image(noisy_images)
 
         return total_loss
+
+    def learn_batch_of_images(self, batch_of_images):
+        """
+        Clean batch of images of shape [B, channels, 28, 28]
+        Makes batch into noisy batch [B, N, channels, 28, 28]
+        Trains on noisy batch in parallel
+        Optimizes model parameters
+
+        Args:
+            batch_of_images: torch.tensor
+        Returns:
+        """
+
+        self.optimizer.zero_grad()
+
+        # I use hard-to-read torch methods because it improves efficiency on the GPU by enabling operations in parallel;
+        # ... for loop is easier to understand but not practical here
+
+        # Make batch of images into a batch of sequences of progressively noisier images
+        batch_noisy_images = self.make_batch_noisy_images(batch_of_images)
+        B, N, C, H, W = batch_noisy_images.shape
+
+        # Ground truth difference between steps
+        #   Each image has N noisy variants, ordered like:
+        #       [img_0 (clean), img_1, img_2, ..., img_(N-1)]
+        #   We want to predict:
+        #       diff_i = img_{i} - img_{i+1}    for i = 0 to N-2
+        #   So we subtract:
+        y = batch_noisy_images[:, :-1, :, :, :] - batch_noisy_images[:, 1:, :, :, :]  # [B, N-1, C, 28, 28]
+
+        # Score model predictions
+        #   x: noisy_images[:, 1:] -> [B, N-1, C, 28, 28]
+        #   Reshape to combine batch and noise steps:
+        #       x_flat = x.view(B * (N-1), C, 28, 28)
+        #   After model.forward(x_flat), reshape back:
+        #       y_hat = y_hat.view(B, N-1, C, 28, 28)
+        flat_batch_noisy_images = batch_noisy_images[:, 1:, :, :, :].reshape(B*(N-1), C, H, W)
+        y_hat = self.model.forward(flat_batch_noisy_images)
+
+        # Reshape to compare
+        y_hat = y_hat.reshape(B, N-1, C, H, W)
+
+        # Compare and update params
+        loss = self.loss_func(y_hat, y)
+        loss.backward()
+        self.optimizer.step()
+
+        # Report loss data
+        return loss.item()
 
     def train(self):
         """
@@ -178,8 +227,8 @@ class Trainer(object):
             losses.append(loss_per_image)
 
             # Plotting
-            loss_graph.plot(list(range(e)), losses)
-            print(f"Epoch Loss: Average Loss / Image: {loss_per_image:.6f}")
+            loss_graph.plot(list(range(e + 1)), losses, 'tab:orange')
+            print(f"Epoch Loss: {epoch_loss:.6f} | Average Loss / Image: {loss_per_image:.6f}")
 
         return self.model, loss_graph
 
@@ -204,8 +253,6 @@ class Trainer(object):
         ax.set_xlabel('Epoch')
         ax.set_ylabel('Average Loss / Image')
         ax.grid(True)
-
-        plt.show()
 
         return fig, ax
 
