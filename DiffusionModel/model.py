@@ -332,15 +332,39 @@ def save_model_and_graph(model: nn.Module, graph, model_dir: Optional[str] = Non
         model_path = os.path.join(both_path, "model.pth")
         graph_path = os.path.join(both_path, "graph.svg")
 
-    torch.save(model, model_path)
+    torch.save(model.state_dict(), model_path)
     plt.savefig(graph_path)
-
     print(f"Model saved \"{model_path}\" and graph saved \"{graph_path}\"")
-
     return model_path, graph_path
 
-def load_model(path: str):
-    return torch.load(path)
+
+def load_model(
+    path: str,
+    in_channels: int = 1,
+    base_channels: int = 64,
+    channel_mults: Tuple[int, ...] = (1, 2, 4),
+    num_res_blocks: int = 2,
+    dropout: float = 0.0,
+    time_dim: int = 256,
+    image_size: int = 28,
+    timesteps: int = 1000,
+    beta_schedule: str = "linear",
+) -> GaussianDiffusion:
+    model = build_diffusion_unet(
+        in_channels=in_channels,
+        base_channels=base_channels,
+        channel_mults=channel_mults,
+        num_res_blocks=num_res_blocks,
+        dropout=dropout,
+        time_dim=time_dim,
+        image_size=image_size,
+        timesteps=timesteps,
+        beta_schedule=beta_schedule,
+    )
+    sd = torch.load(path, map_location=DEVICE)
+    model.load_state_dict(sd, strict=False)
+    return model
+
 
 def save_optimizer(optimizer):
     pass
