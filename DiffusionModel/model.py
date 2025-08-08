@@ -310,20 +310,18 @@ def build_diffusion_unet(
 # =========================
 MODEL_DIR = "./models"
 
-# FIXME 5: Saves should also save a yaml to recreate training conditions (maybe in trainer.py)
-# ... As well as a yaml for the model architecture
 
-def save_model(net: BearNet, path=None):
+def save_model(model: nn.Module, path: Optional[str] = None):
     if path is None:
         os.makedirs(MODEL_DIR, exist_ok=True)
         time_sig = time.strftime("%F_%H-%M-%S")
-        path = f"{MODEL_DIR}/{time_sig}.pth"
-    torch.save(net, path)
-
+        path = os.path.join(MODEL_DIR, f"{time_sig}.pth")
+    # save state_dict for portability
+    torch.save(model.state_dict(), path)
     return path
 
-def save_model_and_graph(model: BearNet, graph, model_dir=None):
-    # FIXME: More clever model save name?
+
+def save_model_and_graph(model: nn.Module, graph, model_dir: Optional[str] = None):
     model_path = os.path.join(MODEL_DIR, "model.pth")
     graph_path = os.path.join(MODEL_DIR, "graph.svg")
 
