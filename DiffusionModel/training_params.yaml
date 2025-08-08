@@ -1,4 +1,4 @@
-epochs: 10
-noise_iters: 20
+epochs: 300
+noise_iters: 8
 noise_scale: 0.1
 learning_rate: 1e-3
