@@ -2,6 +2,7 @@ import ast
 import os
 import time
 from time import sleep
+from typing import Union
 
 import torch
 from matplotlib import pyplot as plt
@@ -11,7 +12,7 @@ from tqdm import tqdm
 import argparse
 
 from model import BearNet, save_model_and_graph, DEVICE
-from dataloader import mnist_loader
+from dataloader import mnist_loader, one_sample_loader
 
 
 class Trainer(object):
@@ -272,7 +273,9 @@ if __name__ == "__main__":
 
     # It's show time!
     model = BearNet(in_channels=1)
-    dataloader: DataLoader = mnist_loader(batch_size=args.batch_size, train=True, shuffle=True, data_dir=args.data_files_dir)
+    # FIXME: Testing
+    # dataloader: DataLoader = mnist_loader(batch_size=args.batch_size, train=True, shuffle=True, data_dir=args.data_files_dir)
+    dataloader = one_sample_loader()
     trainer = Trainer(model, dataloader, args.training_params_file)
 
     print(f"Training using {DEVICE}")
@@ -281,84 +284,3 @@ if __name__ == "__main__":
     save_model_and_graph(trained_model, loss_graph, args.model_save_dir)
 
     print("Completed training routine")
-
-    #
-    # # Prepare interactive loss graph for live data
-    # import matplotlib.pyplot as plt
-    # plt.ion()
-    #
-    # fig, ax = plt.subplots()
-    # loss_line, = ax.plot([], [])
-    #
-    # ax.set_xlabel('Epoch')
-    # ax.set_ylabel('Loss')
-    # ax.set_title('Live Training Loss')
-    #
-    # # Training loop
-    # loss_fn = torch.nn.MSELoss()
-    #
-    # model.train()
-    # losses = []
-    #
-    # for epoch in tqdm(range(args.epochs), desc='Training Progress', unit='epoch'):
-    #     print(f"Epoch {epoch+1}/{args.epochs}")
-    #
-    #     epoch_loss = 0.0
-    #
-    #     for i, data in tqdm(enumerate(dataloader), total=len(dataloader), leave=False):
-    #         #     TODO: Terminate prematurely (train on only some of data)
-    #         if i > num_train_data:
-    #             break
-    #
-    #         # FIXME:
-    #         image, label = (hardcoded_image, hardcoded_label)
-    #         image = image.to(DEVICE)
-    #         label = label.to(DEVICE)
-    #
-    #         optimizer.zero_grad()
-    #         # Linear noise scheduler
-    #         noise_steps = 25
-    #         noises = [image]
-    #         for _ in range(noise_steps):
-    #             recent_image = noises[-1]
-    #
-    #             noise_mask = noise_strength * torch.randn_like(recent_image)
-    #             noised_image = recent_image + noise_mask
-    #             clamp_noise_image = torch.clamp(noised_image, 0.0, 1.0)
-    #
-    #             noises.append(clamp_noise_image)
-    #
-    #         # Train on difference between images
-    #         num_diffs = len(noises) - 1
-    #         image_losses = []
-    #         for j in range(num_diffs):
-    #             # Calc loss
-    #             diff = noises[j+1] - noises[j]
-    #             out = model(image, label)
-    #             loss = loss_fn(out, diff)
-    #             image_losses.append(loss)
-    #
-    #             # Grads, optim
-    #             loss.backward()
-    #             optimizer.step()
-    #
-    #         # Track loss across epochs
-    #         epoch_loss += sum(image_losses)
-    #
-    #     # Checkpoints
-    #     if epoch in checkpoints:
-    #         save_model(model, optimizer, epoch, epoch_loss)
-    #
-    #     # Graph the loss data
-    #     losses.append(epoch_loss.item())
-    #     loss_line.set_data(range(len(losses)), losses)
-    #     ax.relim()
-    #     ax.autoscale_view()
-    #     plt.pause(0.01)  # allow the plot to update (P.S. can't use `plt.draw`)
-    #
-    # # Completed training
-    # save_model(model, optimizer, args.epochs, losses[-1])
-    #
-    # # Clean up
-    # plt.ioff()
-    # plt.show()
